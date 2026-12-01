@@ -173,6 +173,75 @@ test_that("unknown surv_stats are ignored with a warning", {
   )
 })
 
+test_that("landmark after an arm's last censoring time shows 0 at risk and NE rate", {
+  data <- synthetic_ttni_fixture("two_arm")
+  idx <- which(data$ADTTE$USUBJID %in% data$ADSL$USUBJID[data$ADSL$TRT01A == "Investigational"])
+  data$ADTTE$AVAL[idx] <- pmin(data$ADTTE$AVAL[idx], 8)
+  trunc_idx <- idx[data$ADTTE$AVAL[idx] == 8]
+  data$ADTTE$CNSR[trunc_idx] <- 1L
+  data$ADTTE$EVNTDESC[trunc_idx] <- "Last known alive date"
+  data$ADTTE$AVAL[idx[1L]] <- 4
+  data$ADTTE$CNSR[idx[1L]] <- 0L
+  data$ADTTE$EVNTDESC[idx[1L]] <- "The initiation of subsequent anticancer therapy"
+
+  tbl <- build_ttni_table(
+    adsl = data$ADSL,
+    adtte = data$ADTTE,
+    ref_arm = "Placebo",
+    timepoints = c(6, 12),
+    landmark_style = "detailed",
+    include_followup = TRUE,
+    compute_hr = FALSE
+  )
+
+  mat <- rtables::matrix_form(tbl)$strings
+  row_labels <- trimws(mat[, 1L])
+  inv_col <- which(mat[1L, ] == "Investigational")
+  pbo_col <- which(mat[1L, ] == "Placebo")
+
+  tp12_start <- which(row_labels == "12 Months")
+  expect_length(tp12_start, 1L)
+  expect_equal(row_labels[tp12_start + 1L], "Patients remaining at risk")
+  expect_equal(mat[tp12_start + 1L, inv_col], "0")
+  expect_equal(mat[tp12_start + 2L, inv_col], "NE")
+  expect_equal(mat[tp12_start + 3L, inv_col], "NE")
+  expect_gt(as.integer(mat[tp12_start + 1L, pbo_col]), 0L)
+  expect_false(identical(mat[tp12_start + 2L, pbo_col], "NE"))
+
+  fu_start <- which(row_labels == "TTNI Follow-up Time (months)")
+  fu_range_row <- fu_start + which(row_labels[(fu_start + 1L):nrow(mat)] == "Min, Max")[1L]
+  expect_match(mat[fu_range_row, inv_col], "to 8\\.0")
+})
+
+test_that("shared EVNTDESC text across event and censored rows does not overwrite counts", {
+  data <- synthetic_ttni_fixture("two_arm")
+  ev_idx <- which(data$ADTTE$CNSR == 0L)[1L]
+  cn_idx <- which(data$ADTTE$CNSR == 1L)[1L]
+  data$ADTTE$EVNTDESC[c(ev_idx, cn_idx)] <- "Other"
+
+  tbl <- build_ttni_table(
+    adsl = data$ADSL,
+    adtte = data$ADTTE,
+    ref_arm = "Placebo",
+    timepoints = 6,
+    include_followup = FALSE
+  )
+
+  mat <- rtables::matrix_form(tbl)$strings
+  row_labels <- trimws(mat[, 1L])
+  other_rows <- which(row_labels == "Other")
+  expect_length(other_rows, 2L)
+
+  censor_header <- which(row_labels == "Number of participants censored, n (%)")
+  expect_lt(other_rows[1L], censor_header)
+  expect_gt(other_rows[2L], censor_header)
+
+  ev_arm <- as.character(data$ADSL$TRT01A[match(data$ADTTE$USUBJID[ev_idx], data$ADSL$USUBJID)])
+  cn_arm <- as.character(data$ADSL$TRT01A[match(data$ADTTE$USUBJID[cn_idx], data$ADSL$USUBJID)])
+  expect_match(mat[other_rows[1L], which(mat[1L, ] == ev_arm)], "^1 ")
+  expect_match(mat[other_rows[2L], which(mat[1L, ] == cn_arm)], "^1 ")
+})
+
 test_that("two-arm TTNI snapshot remains stable", {
   data <- synthetic_ttni_fixture("two_arm")
   tbl <- build_ttni_table(

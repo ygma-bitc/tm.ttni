@@ -22,20 +22,77 @@ a_ttni_event_censor <- function(df,
   n_censor <- sum(!is_event, na.rm = TRUE)
   desc <- as.character(df[[evntdesc_var]])
 
-  rows <- list(
-    "Number of participants with event, n (%)" = format_count_pct(n_event, .N_col)
+  event_cells <- lapply(event_levels, function(lvl) {
+    format_count_pct(sum(is_event & desc == lvl, na.rm = TRUE), .N_col)
+  })
+  censor_cells <- lapply(censor_levels, function(lvl) {
+    format_count_pct(sum(!is_event & desc == lvl, na.rm = TRUE), .N_col)
+  })
+
+  rows <- c(
+    list(format_count_pct(n_event, .N_col)),
+    event_cells,
+    list(format_count_pct(n_censor, .N_col)),
+    censor_cells
   )
-  for (lvl in event_levels) {
-    rows[[lvl]] <- format_count_pct(sum(is_event & desc == lvl, na.rm = TRUE), .N_col)
-  }
-
-  rows[["Number of participants censored, n (%)"]] <- format_count_pct(n_censor, .N_col)
-  for (lvl in censor_levels) {
-    rows[[lvl]] <- format_count_pct(sum(!is_event & desc == lvl, na.rm = TRUE), .N_col)
-  }
-
+  row_names <- c(
+    "event_total",
+    paste0("event_", seq_along(event_levels)),
+    "censor_total",
+    paste0("censor_", seq_along(censor_levels))
+  )
+  row_labels <- c(
+    "Number of participants with event, n (%)",
+    event_levels,
+    "Number of participants censored, n (%)",
+    censor_levels
+  )
   indent <- c(0L, rep(1L, length(event_levels)), 0L, rep(1L, length(censor_levels)))
-  rtables::in_rows(.list = rows, .indent_mods = indent)
+
+  rtables::in_rows(
+    .list = rows,
+    .names = row_names,
+    .labels = row_labels,
+    .indent_mods = indent
+  )
+}
+
+
+#' @keywords internal
+a_ttni_timepoint <- function(df, .var, time_point, is_event, control, tp_stats, ...) {
+  if (NROW(df) == 0L) {
+    pt_at_risk <- 0L
+    event_free_rate <- NA_real_
+    rate_ci <- c(NA_real_, NA_real_)
+  } else {
+    stats <- tern::s_surv_timepoint(
+      df = df,
+      .var = .var,
+      time_point = time_point,
+      is_event = is_event,
+      control = control
+    )
+    pt_at_risk <- if (is.na(stats$pt_at_risk)) 0L else as.integer(stats$pt_at_risk)
+    event_free_rate <- as.numeric(stats$event_free_rate)
+    rate_ci <- as.numeric(stats$rate_ci)
+  }
+
+  all_rows <- list(
+    pt_at_risk = rtables::rcell(pt_at_risk, format = "xx"),
+    event_free_rate = rtables::rcell(event_free_rate, format = "xx.xx"),
+    rate_ci = rtables::rcell(rate_ci, format = "(xx.xx, xx.xx)")
+  )
+  all_labels <- c(
+    pt_at_risk = "Patients remaining at risk",
+    event_free_rate = "Kaplan-Meier survival rate (%)",
+    rate_ci = "95% CI"
+  )
+
+  rtables::in_rows(
+    .list = all_rows[tp_stats],
+    .names = tp_stats,
+    .labels = unname(all_labels[tp_stats])
+  )
 }
 
 
@@ -215,22 +272,20 @@ build_ttni_table <- function(adsl = NULL,
   }
 
   for (tp in timepoints) {
-    lyt <- tern::surv_timepoint(
+    lyt <- rtables::analyze(
       lyt,
       vars = prepped$aval_var,
-      time_point = tp,
-      is_event = "is_event",
-      control = tp_ctrl,
-      method = "surv",
-      na_str = "NE",
+      afun = a_ttni_timepoint,
+      extra_args = list(
+        time_point = tp,
+        is_event = "is_event",
+        control = tp_ctrl,
+        tp_stats = tp_stats
+      ),
+      var_labels = paste(tp, "Months"),
+      show_labels = "visible",
       table_names = paste0("ttni_tp_", tp),
-      var_labels = "Months",
-      .stats = tp_stats,
-      .labels = list(
-        pt_at_risk = "Patients remaining at risk",
-        event_free_rate = "Kaplan-Meier survival rate (%)",
-        rate_ci = "95% CI"
-      )
+      na_str = "NE"
     )
   }
 

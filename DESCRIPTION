@@ -1,6 +1,6 @@
 Package: tm.ttni
 Title: 'teal' Module for Time-to-Next-Intervention and Time-to-Event Tables
-Version: 0.1.0
+Version: 0.1.0.9000
 Authors@R: person(
     "Yaoguang", "Ma",
     email = "ygma0929@gmail.com",

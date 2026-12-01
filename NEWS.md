@@ -1,3 +1,8 @@
+# tm.ttni 0.1.0.9000
+
+* In a detailed landmark analysis, a time point after an arm's last observation now shows `0` patients remaining at risk instead of `NE`. The Kaplan-Meier rate and 95% CI stay `NE`.
+* Shared `EVNTDESC` text no longer overwrites event or censored row counts.
+
 # tm.ttni 0.1.0
 
 * Encoding-panel `teal.picks` badges show the selected column (`PARAMCD`, `TRT01A`) without the dataset name. The dataset stays on the badge tooltip (`datasets:` / `variables:`). `teal.picks` has no argument to omit that slot from the summary.
