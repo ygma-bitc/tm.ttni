@@ -71,7 +71,6 @@ normalize_surv_time_stats <- function(stats = NULL) {
 
 #' @keywords internal
 .tte_surv_time_formats <- list(
-  median_ci = "(xx.x, xx.x)",
   quantiles = "xx.x, xx.x",
   range = "xx.x to xx.x",
   range_event = "xx.x to xx.x",
@@ -86,73 +85,50 @@ normalize_surv_time_stats <- function(stats = NULL) {
 a_tte_mean_sd <- function(x, ...) {
   x <- as.numeric(x)
   x <- x[is.finite(x)]
-  if (length(x) == 0L) {
-    return(rtables::in_rows(
-      "Mean (SD)" = rtables::rcell(c(NA_real_, NA_real_), format = "xx.xx (xx.xx)")
-    ))
+  vals <- if (length(x) == 0L) {
+    c(NA_real_, NA_real_)
+  } else {
+    c(mean(x), if (length(x) > 1L) stats::sd(x) else NA_real_)
   }
-  sdx <- if (length(x) > 1L) stats::sd(x) else NA_real_
-  rtables::in_rows(
-    "Mean (SD)" = rtables::rcell(c(mean(x), sdx), format = "xx.xx (xx.xx)")
-  )
+  rtables::in_rows("Mean (SD)" = rtables::rcell(vals, format = "xx.xx (xx.xx)"))
 }
 
 
 #' @keywords internal
 combine_vertical_sections <- function(...) {
   parts <- Filter(Negate(is.null), list(...))
-  if (length(parts) == 0L) {
-    return(rtables::in_rows())
-  }
-  if (length(parts) == 1L) {
-    return(parts[[1L]])
-  }
-
-  values <- do.call(c, lapply(parts, as.list))
-  nms <- unlist(lapply(parts, function(p) attr(p, "row_names")), use.names = FALSE)
-  labs <- unlist(lapply(parts, function(p) attr(p, "row_labels")), use.names = FALSE)
-  cell_fn <- unlist(
-    lapply(parts, function(p) lapply(as.list(p), function(z) attr(z, "footnotes"))),
-    recursive = FALSE,
-    use.names = FALSE
-  )
+  if (length(parts) == 0L) return(rtables::in_rows())
+  if (length(parts) == 1L) return(parts[[1L]])
 
   rtables::in_rows(
-    .list = values,
-    .names = nms,
-    .labels = unname(labs),
-    .cell_footnotes = cell_fn
+    .list = do.call(c, lapply(parts, as.list)),
+    .names = unlist(lapply(parts, attr, "row_names"), use.names = FALSE),
+    .labels = unname(unlist(lapply(parts, attr, "row_labels"), use.names = FALSE)),
+    .cell_footnotes = unlist(
+      lapply(parts, function(p) lapply(as.list(p), attr, "footnotes")),
+      recursive = FALSE,
+      use.names = FALSE
+    )
   )
 }
 
 
 #' @keywords internal
 a_tte_surv_block <- function(df, .var, is_event, control, surv_stats, ...) {
-  mean_part <- NULL
-  if ("mean_sd" %in% surv_stats) {
-    mean_part <- a_tte_mean_sd(df[[.var]])
-  }
-
+  mean_part <- if ("mean_sd" %in% surv_stats) a_tte_mean_sd(df[[.var]])
   km_stats <- setdiff(surv_stats, "mean_sd")
-  km_part <- NULL
-  if (length(km_stats) > 0L) {
-    km_part <- tern::a_surv_time(
+  km_part <- if (length(km_stats) > 0L) {
+    tern::a_surv_time(
       df,
       .var = .var,
       is_event = is_event,
       control = control,
       .stats = km_stats,
       .formats = .tte_surv_time_formats,
-      .labels = list(
-        median_ci = "95% CI",
-        quantiles = "Q1, Q3",
-        range = "Min, Max"
-      ),
-      .indent_mods = list(median_ci = 1L),
+      .labels = list(quantiles = "Q1, Q3", range = "Min, Max"),
       ref_fn_censor = TRUE
     )
   }
-
   combine_vertical_sections(mean_part, km_part)
 }
 

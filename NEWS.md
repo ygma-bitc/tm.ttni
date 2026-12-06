@@ -1,5 +1,6 @@
 # tm.ttni 0.1.0.9000
 
+* Internal refactor: consolidate picks helpers; remove unused `rlang` and `shinyjs` Imports. No user-facing API change.
 * In a detailed landmark analysis, a time point after an arm's last observation now shows `0` patients remaining at risk instead of `NE`. The Kaplan-Meier rate and 95% CI stay `NE`.
 * Shared `EVNTDESC` text no longer overwrites event or censored row counts.
 

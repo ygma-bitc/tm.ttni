@@ -50,16 +50,12 @@ prep_ttni_data <- function(adsl,
   tte_src <- if (is.null(adtte)) adsl else adtte
   assert_required_cols(tte_src, c(subject_var, paramcd_var, aval_var, cnsr_var), "ADTTE")
 
-  if (paramcd_var %in% names(tte_src)) {
-    tte <- tte_src[eq_chr(tte_src[[paramcd_var]], paramcd), , drop = FALSE]
-  } else {
-    tte <- tte_src
-  }
+  tte <- tte_src[eq_chr(tte_src[[paramcd_var]], paramcd), , drop = FALSE]
 
   if (!is.null(population_var) && population_var %in% names(adsl)) {
-    keep_id <- adsl[[subject_var]][eq_chr(adsl[[population_var]], population_value)]
-    tte <- tte[tte[[subject_var]] %in% keep_id, , drop = FALSE]
-    alt_counts <- adsl[eq_chr(adsl[[population_var]], population_value), , drop = FALSE]
+    pop_keep <- eq_chr(adsl[[population_var]], population_value)
+    tte <- tte[tte[[subject_var]] %in% adsl[[subject_var]][pop_keep], , drop = FALSE]
+    alt_counts <- adsl[pop_keep, , drop = FALSE]
   } else {
     alt_counts <- adsl
   }
@@ -89,7 +85,10 @@ prep_ttni_data <- function(adsl,
     drop = FALSE
   ]
 
-  empty_result <- function(design) {
+  make_result <- function(design,
+                          event_levels = character(),
+                          censor_levels = character(),
+                          empty = FALSE) {
     list(
       anl = tte,
       alt_counts_df = alt_counts,
@@ -98,29 +97,16 @@ prep_ttni_data <- function(adsl,
       aval_var = aval_var,
       cnsr_var = cnsr_var,
       evntdesc_var = evntdesc_var,
-      event_levels = character(),
-      censor_levels = character(),
+      event_levels = event_levels,
+      censor_levels = censor_levels,
       paramcd = paramcd,
-      empty = TRUE
+      empty = empty
     )
   }
 
   if (nrow(tte) == 0L) {
-    design_src <- if (arm_var %in% names(alt_counts) && nrow(alt_counts) > 0L) {
-      alt_counts
-    } else {
-      tte
-    }
-    design <- if (nrow(design_src) == 0L || !arm_var %in% names(design_src)) {
-      detect_arm_design(
-        data.frame(tmp_arm = character(), stringsAsFactors = FALSE),
-        arm_var = "tmp_arm",
-        ref_arm = ref_arm
-      )
-    } else {
-      detect_arm_design(design_src, arm_var = arm_var, ref_arm = ref_arm)
-    }
-    return(empty_result(design))
+    design_src <- if (arm_var %in% names(alt_counts) && nrow(alt_counts) > 0L) alt_counts else tte
+    return(make_result(detect_arm_design(design_src, arm_var = arm_var, ref_arm = ref_arm), empty = TRUE))
   }
 
   design <- detect_arm_design(tte, arm_var = arm_var, ref_arm = ref_arm)
@@ -136,26 +122,9 @@ prep_ttni_data <- function(adsl,
     alt_counts <- tte
   }
 
-  event_levels <- resolve_desc_levels(
-    tte[[evntdesc_var]][tte$is_event],
-    preferred = default_ttni_event_levels()
-  )
-  censor_levels <- resolve_desc_levels(
-    tte[[evntdesc_var]][tte$is_followup],
-    preferred = default_ttni_censor_levels()
-  )
-
-  list(
-    anl = tte,
-    alt_counts_df = alt_counts,
+  make_result(
     design = design,
-    arm_var = arm_var,
-    aval_var = aval_var,
-    cnsr_var = cnsr_var,
-    evntdesc_var = evntdesc_var,
-    event_levels = event_levels,
-    censor_levels = censor_levels,
-    paramcd = paramcd,
-    empty = FALSE
+    event_levels = resolve_desc_levels(tte[[evntdesc_var]][tte$is_event], default_ttni_event_levels()),
+    censor_levels = resolve_desc_levels(tte[[evntdesc_var]][tte$is_followup], default_ttni_censor_levels())
   )
 }

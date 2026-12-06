@@ -24,30 +24,23 @@ make_synthetic_ttni_data <- function(design = c("two_arm", "multi_arm"),
   checkmate::assert_integerish(n_per_arm, len = 1L, lower = 5L)
   checkmate::assert_integerish(seed, len = 1L)
 
-  if (identical(design, "two_arm")) {
-    arms <- c("Placebo", "Investigational")
-    ttni_rates <- c(Placebo = 0.055, Investigational = 0.020)
-    os_rates <- c(Placebo = 0.018, Investigational = 0.010)
-  } else {
-    arms <- c("Arm A", "Arm B", "Arm C")
-    ttni_rates <- c(
-      "Arm A" = 0.045,
-      "Arm B" = 0.035,
-      "Arm C" = 0.025
+  cfg <- if (identical(design, "two_arm")) {
+    list(
+      ttni = c(Placebo = 0.055, Investigational = 0.020),
+      os = c(Placebo = 0.018, Investigational = 0.010),
+      prob = 0.32
     )
-    os_rates <- ttni_rates * 0.35
+  } else {
+    ttni <- c("Arm A" = 0.045, "Arm B" = 0.035, "Arm C" = 0.025)
+    list(ttni = ttni, os = ttni * 0.35, prob = 0.28)
   }
+  arms <- names(cfg$ttni)
 
-  n_per_arm <- as.integer(n_per_arm)
+  n <- as.integer(n_per_arm)
   set.seed(as.integer(seed))
-
-  sex_levels <- c("F", "M")
-  race_levels <- c("Asian", "White", "Black or African American")
-  country_levels <- c("CHN", "USA", "AUS")
 
   adsl_rows <- lapply(seq_along(arms), function(i) {
     arm <- arms[[i]]
-    n <- n_per_arm
     start <- as.Date("2024-01-01") + sample.int(30, n, replace = TRUE)
     data.frame(
       STUDYID = "MOCK-TTNI",
@@ -57,9 +50,9 @@ make_synthetic_ttni_data <- function(design = c("two_arm", "multi_arm"),
       SAFFL = "Y",
       ITTFL = "Y",
       APHASE = "PART1",
-      SEX = sample(sex_levels, n, replace = TRUE),
-      RACE = sample(race_levels, n, replace = TRUE),
-      COUNTRY = sample(country_levels, n, replace = TRUE),
+      SEX = sample(c("F", "M"), n, replace = TRUE),
+      RACE = sample(c("Asian", "White", "Black or African American"), n, replace = TRUE),
+      COUNTRY = sample(c("CHN", "USA", "AUS"), n, replace = TRUE),
       AGE = sample(40:75, n, replace = TRUE),
       TRTSDT = start,
       stringsAsFactors = FALSE
@@ -105,14 +98,9 @@ make_synthetic_ttni_data <- function(design = c("two_arm", "multi_arm"),
     )
   }
 
-  os_desc <- function(is_event, n) {
-    ifelse(is_event, "Death", "Last known alive date")
-  }
-
-  event_prob_ttni <- if (identical(design, "two_arm")) 0.32 else 0.28
   adtte <- rbind(
-    make_param("TTNI", "Time to Next Intervention (TTNI)", 1L, ttni_rates, event_prob_ttni, ttni_desc),
-    make_param("OS", "Overall Survival", 2L, os_rates, 0.18, os_desc)
+    make_param("TTNI", "Time to Next Intervention (TTNI)", 1L, cfg$ttni, cfg$prob, ttni_desc),
+    make_param("OS", "Overall Survival", 2L, cfg$os, 0.18, function(e, n) ifelse(e, "Death", "Last known alive date"))
   )
   rownames(adtte) <- NULL
 

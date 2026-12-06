@@ -26,34 +26,11 @@ detect_arm_design <- function(data, arm_var, ref_arm = NULL) {
   checkmate::assert_string(ref_arm, null.ok = TRUE)
   assert_required_cols(data, arm_var)
 
-  if (nrow(data) == 0L) {
-    return(list(
-      n_arms = 0L,
-      arms = character(),
-      ref_arm = if (is.null(ref_arm) || !nzchar(ref_arm)) NA_character_ else ref_arm,
-      comp_arms = character(),
-      design = "single_arm",
-      compute_hr = FALSE
-    ))
-  }
-
   arm_raw <- data[[arm_var]]
-  if (is.factor(arm_raw)) {
-    arms <- levels(droplevels(arm_raw))
-    arms <- arms[is_present_chr(arms) & arms %in% as.character(arm_raw)]
-  } else {
-    arms <- unique(as.character(arm_raw))
-    arms <- arms[is_present_chr(arms)]
-  }
-
+  arms <- if (is.factor(arm_raw)) levels(droplevels(arm_raw)) else unique(as.character(arm_raw))
+  arms <- arms[is_present_chr(arms)]
   n_arms <- length(arms)
-  design <- if (n_arms <= 1L) {
-    "single_arm"
-  } else if (n_arms == 2L) {
-    "two_arm"
-  } else {
-    "multi_arm"
-  }
+  design <- c("single_arm", "two_arm", "multi_arm")[min(max(n_arms, 1L), 3L)]
 
   if (is.null(ref_arm) || !nzchar(ref_arm)) {
     ref_arm <- if (n_arms >= 1L) arms[[1L]] else NA_character_
@@ -91,17 +68,7 @@ resolve_compute_hr <- function(design, compute_hr = NULL) {
     return(FALSE)
   }
 
-  isTRUE(compute_hr) && identical(design$design, "two_arm")
-}
-
-
-#' @keywords internal
-resolve_show_total <- function(design, show_total = NULL) {
-  if (is.null(show_total)) {
-    return(identical(design$design, "multi_arm"))
-  }
-  checkmate::assert_flag(show_total)
-  isTRUE(show_total)
+  isTRUE(compute_hr)
 }
 
 

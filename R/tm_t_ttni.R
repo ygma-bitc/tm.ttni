@@ -1,4 +1,14 @@
 #' @keywords internal
+format_call_lines <- function(fn, args) {
+  entries <- sprintf("  %s = %s", names(args), unname(args))
+  paste(
+    c(paste0(fn, "("), paste0(entries, c(rep(",", length(entries) - 1L), "")), ")"),
+    collapse = "\n"
+  )
+}
+
+
+#' @keywords internal
 build_reproducible_code_text <- function(adsl_name,
                                          tte_name,
                                          paramcd,
@@ -10,27 +20,24 @@ build_reproducible_code_text <- function(adsl_name,
                                          show_total,
                                          include_followup,
                                          surv_stats) {
-  tp <- tryCatch(
-    paste(parse_timepoints(timepoints), collapse = ", "),
-    error = function(e) "6"
-  )
+  tp <- tryCatch(paste(parse_timepoints(timepoints), collapse = ", "), error = function(e) "6")
   paste(
-    sprintf("prepped <- tm.ttni::prep_ttni_data("),
-    sprintf("  adsl = %s,", adsl_name),
-    sprintf("  adtte = %s,", tte_name),
-    sprintf("  arm_var = %s,", deparse(arm_var)),
-    sprintf("  ref_arm = %s,", deparse(ref_arm)),
-    sprintf("  paramcd = %s,", deparse(paramcd)),
-    sprintf("  population_var = %s", deparse(population_var)),
-    ")",
-    "tm.ttni::build_ttni_table(",
-    "  prepped = prepped,",
-    sprintf("  timepoints = c(%s),", tp),
-    sprintf("  landmark_style = %s,", deparse(landmark_style)),
-    sprintf("  show_total = %s,", if (isTRUE(show_total)) "TRUE" else "FALSE"),
-    sprintf("  include_followup = %s,", if (isTRUE(include_followup)) "TRUE" else "FALSE"),
-    sprintf("  surv_stats = %s", deparse(surv_stats, width.cutoff = 500L)),
-    ")",
+    format_call_lines("prepped <- tm.ttni::prep_ttni_data", c(
+      adsl = adsl_name,
+      adtte = tte_name,
+      arm_var = deparse(arm_var),
+      ref_arm = deparse(ref_arm),
+      paramcd = deparse(paramcd),
+      population_var = deparse(population_var)
+    )),
+    format_call_lines("tm.ttni::build_ttni_table", c(
+      prepped = "prepped",
+      timepoints = sprintf("c(%s)", tp),
+      landmark_style = deparse(landmark_style),
+      show_total = if (isTRUE(show_total)) "TRUE" else "FALSE",
+      include_followup = if (isTRUE(include_followup)) "TRUE" else "FALSE",
+      surv_stats = deparse(surv_stats, width.cutoff = 500L)
+    )),
     sep = "\n"
   )
 }
@@ -41,70 +48,54 @@ ui_t_ttni <- function(id, ...) {
   ns <- shiny::NS(id)
   a <- list(...)
 
-  shiny::tagList(
-    shinyjs::useShinyjs(),
-    teal.widgets::standard_layout(
-      output = teal.widgets::white_small_well(
-        shiny::uiOutput(ns("table_or_message"))
+  teal.widgets::standard_layout(
+    output = teal.widgets::white_small_well(shiny::uiOutput(ns("table_or_message"))),
+    encoding = shiny::tags$div(
+      shiny::tags$label("Encodings", class = "text-primary"),
+      pick_ui(ns, "tte_cat", a$tte_cat, "Select PARAMCD"),
+      pick_ui(ns, "arm_var", a$arm_var, "Treatment / group variable"),
+      shiny::selectizeInput(
+        inputId = ns("ref_arm"),
+        label = "Reference arm (two-arm HR only)",
+        choices = NULL,
+        multiple = FALSE,
+        width = "100%"
       ),
-      encoding = shiny::tags$div(
-        shiny::tags$label("Encodings", class = "text-primary"),
-        shiny::tags$div(
-          shiny::tags$label("Select PARAMCD"),
-          pick_ui(ns, "tte_cat", a$tte_cat)
-        ),
-        shiny::tags$div(
-          shiny::tags$label("Treatment / group variable"),
-          pick_ui(ns, "arm_var", a$arm_var)
-        ),
-        shiny::selectizeInput(
-          inputId = ns("ref_arm"),
-          label = "Reference arm (two-arm HR only)",
-          choices = NULL,
-          multiple = FALSE,
-          width = "100%"
-        ),
-        shiny::tags$div(
-          shiny::tags$label("Population flag"),
-          pick_ui(ns, "population_var", a$population_var)
-        ),
-        shiny::uiOutput(ns("design_note")),
-        shiny::tags$hr(),
-        shiny::textInput(
-          inputId = ns("timepoints"),
-          label = "Landmark months",
-          value = paste(a$timepoints, collapse = ",")
-        ),
-        shiny::radioButtons(
-          inputId = ns("landmark_style"),
-          label = "Landmark display",
-          choices = c(
-            "At risk + rate (95% CI)" = "detailed",
-            "Rate (95% CI) only" = "rate_only"
-          ),
-          selected = a$landmark_style
-        ),
-        shiny::checkboxInput(
-          inputId = ns("show_total"),
-          label = "Show Total column",
-          value = isTRUE(a$show_total)
-        ),
-        shiny::checkboxInput(
-          inputId = ns("include_followup"),
-          label = "Include reverse KM follow-up time",
-          value = isTRUE(a$include_followup)
-        ),
-        shiny::checkboxGroupInput(
-          inputId = ns("surv_stats"),
-          label = "Time-to-event statistics",
-          choices = a$surv_stat_choices,
-          selected = a$surv_stats
-        )
+      pick_ui(ns, "population_var", a$population_var, "Population flag"),
+      shiny::uiOutput(ns("design_note")),
+      shiny::tags$hr(),
+      shiny::textInput(
+        inputId = ns("timepoints"),
+        label = "Landmark months",
+        value = paste(a$timepoints, collapse = ",")
       ),
-      forms = shiny::tagList(
-        teal.widgets::verbatim_popup_ui(ns("rcode"), button_label = "Show R Code")
+      shiny::radioButtons(
+        inputId = ns("landmark_style"),
+        label = "Landmark display",
+        choices = c(
+          "At risk + rate (95% CI)" = "detailed",
+          "Rate (95% CI) only" = "rate_only"
+        ),
+        selected = a$landmark_style
+      ),
+      shiny::checkboxInput(
+        inputId = ns("show_total"),
+        label = "Show Total column",
+        value = isTRUE(a$show_total)
+      ),
+      shiny::checkboxInput(
+        inputId = ns("include_followup"),
+        label = "Include reverse KM follow-up time",
+        value = isTRUE(a$include_followup)
+      ),
+      shiny::checkboxGroupInput(
+        inputId = ns("surv_stats"),
+        label = "Time-to-event statistics",
+        choices = a$surv_stat_choices,
+        selected = a$surv_stats
       )
-    )
+    ),
+    forms = teal.widgets::verbatim_popup_ui(ns("rcode"), button_label = "Show R Code")
   )
 }
 
@@ -140,33 +131,24 @@ srv_t_ttni <- function(id,
       data = data
     )
 
-    for (input_id in c("tte_cat", "arm_var", "population_var")) {
-      local({
-        id <- input_id
-        output[[paste0(id, "_label")]] <- shiny::renderUI(
-          variable_badge_label(selectors[[id]]())
-        )
-      })
-    }
-
-    iv_r <- shiny::reactive({
-      iv <- shinyvalidate::InputValidator$new()
-      iv$add_rule("surv_stats", ~ if (length(.) == 0L) "Select at least one time-to-event statistic.")
-      iv$add_rule("timepoints", function(value) {
-        ok <- tryCatch(
-          {
-            parse_timepoints(value)
-            TRUE
-          },
-          error = function(e) FALSE
-        )
-        if (!isTRUE(ok)) {
-          "Enter at least one positive landmark month (comma-separated)."
-        }
-      })
-      iv$enable()
-      iv
+    lapply(c("tte_cat", "arm_var", "population_var"), function(pick_id) {
+      output[[paste0(pick_id, "_label")]] <- shiny::renderUI(
+        variable_badge_label(selectors[[pick_id]]())
+      )
     })
+
+    iv <- shinyvalidate::InputValidator$new()
+    iv$add_rule("surv_stats", ~ if (length(.) == 0L) "Select at least one time-to-event statistic.")
+    iv$add_rule("timepoints", function(value) {
+      tryCatch(
+        {
+          parse_timepoints(value)
+          NULL
+        },
+        error = function(e) "Enter at least one positive landmark month (comma-separated)."
+      )
+    })
+    iv$enable()
 
     selected_paramcd <- shiny::reactive({
       sel <- slot_selected(selectors$tte_cat()$values)
@@ -175,14 +157,16 @@ srv_t_ttni <- function(id,
 
     arm_fallback <- column_fallback(arm_var, "TRT01A")
     population_fallback <- column_fallback(population_var, "SAFFL")
+    selected_arm_var <- shiny::reactive(selected_pick_column(selectors$arm_var(), arm_fallback))
+    selected_population_var <- shiny::reactive(selected_pick_column(selectors$population_var(), population_fallback))
 
-    selected_arm_var <- shiny::reactive({
-      selected_pick_column(selectors$arm_var(), arm_fallback)
-    })
-
-    selected_population_var <- shiny::reactive({
-      selected_pick_column(selectors$population_var(), population_fallback)
-    })
+    opts_r <- shiny::reactive(list(
+      timepoints = input$timepoints %||% timepoints,
+      landmark_style = input$landmark_style %||% landmark_style,
+      show_total = input$show_total,
+      include_followup = isTRUE(input$include_followup),
+      surv_stats = input$surv_stats %||% surv_stats
+    ))
 
     datasets_r <- shiny::reactive({
       req_data <- data()
@@ -199,16 +183,11 @@ srv_t_ttni <- function(id,
       src <- if (!is.null(ds$adsl) && arm_name %in% names(ds$adsl)) ds$adsl else ds$adtte
       shiny::req(arm_name %in% names(src))
       design <- detect_arm_design(src, arm_var = arm_name)
-      shiny::updateSelectizeInput(
-        session,
-        "ref_arm",
-        choices = design$arms,
-        selected = design$ref_arm
-      )
+      shiny::updateSelectizeInput(session, "ref_arm", choices = design$arms, selected = design$ref_arm)
     })
 
     prepped_r <- shiny::reactive({
-      teal::validate_inputs(iv_r())
+      teal::validate_inputs(iv)
       ds <- datasets_r()
       arm_name <- selected_arm_var()
       shiny::validate(
@@ -232,9 +211,7 @@ srv_t_ttni <- function(id,
 
     output$design_note <- shiny::renderUI({
       design <- tryCatch(prepped_r()$design, error = function(e) NULL)
-      if (is.null(design) || is.null(design$design)) {
-        return(NULL)
-      }
+      if (is.null(design$design)) return(NULL)
       msg <- if (identical(design$design, "two_arm")) {
         sprintf("Detected two-arm design. HR / 95%% CI / log-rank p-value will be shown vs %s.", design$ref_arm)
       } else {
@@ -249,20 +226,15 @@ srv_t_ttni <- function(id,
 
     table_r <- shiny::reactive({
       shiny::validate(shiny::need(!no_data_r(), "No records available for the selected parameter."))
-      tp <- parse_timepoints(input$timepoints %||% timepoints)
-      pc <- selected_paramcd()
-      resolved_title <- if (is.null(title) || identical(title, default_tte_title("TTNI"))) {
-        default_tte_title(pc)
-      } else {
-        title
-      }
+      opts <- opts_r()
+      resolved_title <- if (!is.null(title) && !identical(title, default_tte_title("TTNI"))) title
       build_ttni_table(
         prepped = prepped_r(),
-        timepoints = tp,
-        show_total = input$show_total,
-        include_followup = isTRUE(input$include_followup),
-        surv_stats = input$surv_stats %||% surv_stats,
-        landmark_style = input$landmark_style %||% landmark_style,
+        timepoints = parse_timepoints(opts$timepoints),
+        show_total = opts$show_total,
+        include_followup = opts$include_followup,
+        surv_stats = opts$surv_stats,
+        landmark_style = opts$landmark_style,
         conf_type = conf_type,
         compute_hr = compute_hr,
         title = resolved_title
@@ -270,6 +242,7 @@ srv_t_ttni <- function(id,
     })
 
     source_code_r <- shiny::reactive({
+      opts <- opts_r()
       build_reproducible_code_text(
         adsl_name = adsl_name,
         tte_name = tte_name,
@@ -277,11 +250,11 @@ srv_t_ttni <- function(id,
         arm_var = selected_arm_var(),
         ref_arm = input$ref_arm,
         population_var = selected_population_var(),
-        timepoints = input$timepoints %||% timepoints,
-        landmark_style = input$landmark_style %||% landmark_style,
-        show_total = isTRUE(input$show_total),
-        include_followup = isTRUE(input$include_followup),
-        surv_stats = input$surv_stats %||% surv_stats
+        timepoints = opts$timepoints,
+        landmark_style = opts$landmark_style,
+        show_total = isTRUE(opts$show_total),
+        include_followup = opts$include_followup,
+        surv_stats = opts$surv_stats
       )
     })
 
@@ -433,7 +406,6 @@ tm_t_ttni <- function(label = "Time to Next Intervention (TTNI)",
   checkmate::assert_string(title, null.ok = TRUE)
 
   cat <- migrate_cat_to_picks(cat, tte_name = tte_name, paramcd = paramcd)
-  checkmate::assert_class(cat, "picks")
   group_vars <- migrate_column_selector_to_picks(
     group_vars,
     dataname = adsl_name,
@@ -446,40 +418,34 @@ tm_t_ttni <- function(label = "Time to Next Intervention (TTNI)",
     population_choices,
     adsl_name = adsl_name
   )
-  checkmate::assert_class(group_vars, "picks")
-  checkmate::assert_class(population_var, "picks")
+
+  common_args <- list(
+    tte_cat = cat,
+    arm_var = group_vars,
+    population_var = population_var,
+    timepoints = timepoints,
+    landmark_style = landmark_style,
+    surv_stats = surv_stats,
+    include_followup = include_followup,
+    show_total = show_total
+  )
 
   teal::module(
     label = label,
     server = srv_t_ttni,
     ui = ui_t_ttni,
-    ui_args = list(
-      tte_cat = cat,
-      arm_var = group_vars,
-      population_var = population_var,
-      timepoints = timepoints,
-      landmark_style = landmark_style,
-      surv_stats = surv_stats,
-      surv_stat_choices = ttni_surv_time_choices(),
-      include_followup = include_followup,
-      show_total = show_total
-    ),
-    server_args = list(
-      tte_cat = cat,
-      adsl_name = adsl_name,
-      tte_name = tte_name,
-      paramcd = paramcd,
-      arm_var = group_vars,
-      population_var = population_var,
-      population_value = population_value,
-      timepoints = timepoints,
-      landmark_style = landmark_style,
-      surv_stats = surv_stats,
-      include_followup = include_followup,
-      show_total = show_total,
-      compute_hr = compute_hr,
-      conf_type = conf_type,
-      title = title
+    ui_args = c(common_args, list(surv_stat_choices = ttni_surv_time_choices())),
+    server_args = c(
+      common_args,
+      list(
+        adsl_name = adsl_name,
+        tte_name = tte_name,
+        paramcd = paramcd,
+        population_value = population_value,
+        compute_hr = compute_hr,
+        conf_type = conf_type,
+        title = title
+      )
     ),
     datanames = unique(c(adsl_name, tte_name))
   )

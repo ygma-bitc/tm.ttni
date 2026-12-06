@@ -14,7 +14,6 @@ export(standardize_adtte)
 export(tm_t_ttni)
 export(ttni_surv_time_choices)
 importFrom(lifecycle,deprecate_warn)
-importFrom(rlang,.data)
 importFrom(teal.picks,
   datasets,
   picks,

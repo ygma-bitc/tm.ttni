@@ -36,27 +36,14 @@ eq_chr <- function(x, value) {
 
 #' @keywords internal
 tte_col_or <- function(df, col, default) {
-  if (col %in% names(df)) {
-    return(df[[col]])
-  }
-  if (length(default) == nrow(df)) {
-    return(default)
-  }
-  rep(default, nrow(df))
+  if (col %in% names(df)) df[[col]] else rep(default, length.out = nrow(df))
 }
 
 
 #' @keywords internal
 tte_to_date <- function(x, origin = "1960-01-01") {
-  if (inherits(x, "Date")) {
-    return(x)
-  }
-  if (inherits(x, "POSIXt")) {
-    return(as.Date(x))
-  }
-  if (is.numeric(x)) {
-    return(as.Date(x, origin = origin))
-  }
+  if (inherits(x, c("Date", "POSIXt"))) return(as.Date(x))
+  if (is.numeric(x)) return(as.Date(x, origin = origin))
   suppressWarnings(as.Date(substr(as.character(x), 1L, 10L)))
 }
 
@@ -136,31 +123,24 @@ default_ttni_censor_levels <- function() {
 #' @return Character vector of footer notes.
 #' @export
 default_ttni_footnotes <- function(compute_hr = FALSE, conf_type = "log-log") {
-  notes <- c(
+  c(
     paste0(
       "Product-limit (Kaplan-Meier) estimates. Confidence intervals use the ",
       conf_type, " method. Non-estimable values are shown as NE."
     ),
     "Follow-up time uses reverse Kaplan-Meier estimates.",
     "Landmark rates are Kaplan-Meier event-free percentages.",
-    "Analysis values stored in days are converted to months (30.4375 days)."
-  )
-
-  if (isTRUE(compute_hr)) {
-    notes <- c(
-      notes,
-      "Hazard ratio and 95% CI are from an unstratified Cox model (Efron ties).",
-      "p-value is from an unstratified log-rank test.",
-      "Inferential statistics are displayed only for two-arm comparisons."
-    )
-  } else {
-    notes <- c(
-      notes,
+    "Analysis values stored in days are converted to months (30.4375 days).",
+    if (isTRUE(compute_hr)) {
+      c(
+        "Hazard ratio and 95% CI are from an unstratified Cox model (Efron ties).",
+        "p-value is from an unstratified log-rank test.",
+        "Inferential statistics are displayed only for two-arm comparisons."
+      )
+    } else {
       "Hazard ratio, confidence interval, and p-value are omitted for single-arm or multi-arm (dose-level) designs."
-    )
-  }
-
-  notes
+    }
+  )
 }
 
 

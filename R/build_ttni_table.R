@@ -12,75 +12,51 @@ a_ttni_event_censor <- function(df,
                                 event_levels,
                                 censor_levels,
                                 ...) {
-  is_event <- if ("is_event" %in% names(df)) {
-    as.logical(df$is_event)
-  } else {
-    rep(FALSE, nrow(df))
-  }
-
-  n_event <- sum(is_event, na.rm = TRUE)
-  n_censor <- sum(!is_event, na.rm = TRUE)
+  is_event <- as.logical(tte_col_or(df, "is_event", FALSE))
   desc <- as.character(df[[evntdesc_var]])
 
-  event_cells <- lapply(event_levels, function(lvl) {
-    format_count_pct(sum(is_event & desc == lvl, na.rm = TRUE), .N_col)
-  })
-  censor_cells <- lapply(censor_levels, function(lvl) {
-    format_count_pct(sum(!is_event & desc == lvl, na.rm = TRUE), .N_col)
-  })
+  build_section <- function(mask, levels, prefix, header) {
+    list(
+      rows = c(
+        list(format_count_pct(sum(mask, na.rm = TRUE), .N_col)),
+        lapply(levels, function(lvl) format_count_pct(sum(mask & desc == lvl, na.rm = TRUE), .N_col))
+      ),
+      names = c(paste0(prefix, "_total"), sprintf("%s_%d", prefix, seq_along(levels))),
+      labels = c(header, levels),
+      indent = c(0L, rep(1L, length(levels)))
+    )
+  }
 
-  rows <- c(
-    list(format_count_pct(n_event, .N_col)),
-    event_cells,
-    list(format_count_pct(n_censor, .N_col)),
-    censor_cells
-  )
-  row_names <- c(
-    "event_total",
-    paste0("event_", seq_along(event_levels)),
-    "censor_total",
-    paste0("censor_", seq_along(censor_levels))
-  )
-  row_labels <- c(
-    "Number of participants with event, n (%)",
-    event_levels,
-    "Number of participants censored, n (%)",
-    censor_levels
-  )
-  indent <- c(0L, rep(1L, length(event_levels)), 0L, rep(1L, length(censor_levels)))
-
+  ev <- build_section(is_event, event_levels, "event", "Number of participants with event, n (%)")
+  cn <- build_section(!is_event, censor_levels, "censor", "Number of participants censored, n (%)")
   rtables::in_rows(
-    .list = rows,
-    .names = row_names,
-    .labels = row_labels,
-    .indent_mods = indent
+    .list = c(ev$rows, cn$rows),
+    .names = c(ev$names, cn$names),
+    .labels = c(ev$labels, cn$labels),
+    .indent_mods = c(ev$indent, cn$indent)
   )
 }
 
 
 #' @keywords internal
 a_ttni_timepoint <- function(df, .var, time_point, is_event, control, tp_stats, ...) {
-  if (NROW(df) == 0L) {
-    pt_at_risk <- 0L
-    event_free_rate <- NA_real_
-    rate_ci <- c(NA_real_, NA_real_)
+  stats <- if (NROW(df) == 0L) {
+    list(pt_at_risk = 0L, event_free_rate = NA_real_, rate_ci = c(NA_real_, NA_real_))
   } else {
-    stats <- tern::s_surv_timepoint(
+    tern::s_surv_timepoint(
       df = df,
       .var = .var,
       time_point = time_point,
       is_event = is_event,
       control = control
     )
-    pt_at_risk <- if (is.na(stats$pt_at_risk)) 0L else as.integer(stats$pt_at_risk)
-    event_free_rate <- as.numeric(stats$event_free_rate)
-    rate_ci <- as.numeric(stats$rate_ci)
   }
+  pt_at_risk <- if (is.na(stats$pt_at_risk)) 0L else as.integer(stats$pt_at_risk)
 
   all_rows <- list(
     pt_at_risk = rtables::rcell(pt_at_risk, format = "xx"),
-    event_free_rate = rtables::rcell(event_free_rate, format = "xx.xx"),
-    rate_ci = rtables::rcell(rate_ci, format = "(xx.xx, xx.xx)")
+    event_free_rate = rtables::rcell(as.numeric(stats$event_free_rate), format = "xx.xx"),
+    rate_ci = rtables::rcell(as.numeric(stats$rate_ci), format = "(xx.xx, xx.xx)")
   )
   all_labels <- c(
     pt_at_risk = "Patients remaining at risk",
@@ -188,10 +164,13 @@ build_ttni_table <- function(adsl = NULL,
 
   design <- prepped$design
   compute_hr <- resolve_compute_hr(design, compute_hr)
-  show_total <- resolve_show_total(design, show_total)
-  if (is.null(footnotes)) {
-    footnotes <- character(0)
+  show_total <- if (is.null(show_total)) {
+    identical(design$design, "multi_arm")
+  } else {
+    checkmate::assert_flag(show_total)
+    isTRUE(show_total)
   }
+  footnotes <- footnotes %||% character(0)
   checkmate::assert_character(footnotes, null.ok = FALSE)
   if (is.null(title) || !nzchar(title)) {
     title <- default_tte_title(prepped$paramcd)
@@ -202,11 +181,11 @@ build_ttni_table <- function(adsl = NULL,
   cox_ctrl <- tern::control_coxph(pval_method = "log-rank", ties = "efron", conf_level = conf_level)
 
   lyt <- rtables::basic_table()
-  if (isTRUE(compute_hr)) {
-    lyt <- rtables::split_cols_by(lyt, prepped$arm_var, ref_group = design$ref_arm)
-  } else {
-    lyt <- rtables::split_cols_by(lyt, prepped$arm_var)
-  }
+  lyt <- rtables::split_cols_by(
+    lyt,
+    prepped$arm_var,
+    ref_group = if (isTRUE(compute_hr)) design$ref_arm
+  )
   if (isTRUE(show_total)) {
     lyt <- rtables::add_overall_col(lyt, "Total")
   }
@@ -265,11 +244,11 @@ build_ttni_table <- function(adsl = NULL,
     )
   }
 
-  tp_stats <- if (identical(landmark_style, "rate_only")) {
-    c("event_free_rate", "rate_ci")
-  } else {
-    c("pt_at_risk", "event_free_rate", "rate_ci")
-  }
+  tp_stats <- c(
+    if (!identical(landmark_style, "rate_only")) "pt_at_risk",
+    "event_free_rate",
+    "rate_ci"
+  )
 
   for (tp in timepoints) {
     lyt <- rtables::analyze(

@@ -10,34 +10,17 @@ standardize_adsl <- function(adsl) {
   checkmate::assert_data_frame(adsl)
   assert_required_cols(adsl, "USUBJID")
 
-  trt01a <- if ("TRT01A" %in% names(adsl)) {
-    adsl[["TRT01A"]]
-  } else if ("ARM" %in% names(adsl)) {
-    adsl[["ARM"]]
-  } else {
-    rep("Treatment A", nrow(adsl))
-  }
-
   out <- adsl
   out$STUDYID <- as.character(tte_col_or(adsl, "STUDYID", "MOCK-STUDY"))
   out$USUBJID <- as.character(adsl$USUBJID)
-  out$TRT01A <- as.character(trt01a)
+  out$TRT01A <- as.character(tte_col_or(adsl, "TRT01A", tte_col_or(adsl, "ARM", "Treatment A")))
   out$SAFFL <- as.character(tte_col_or(adsl, "SAFFL", "Y"))
   out$ITTFL <- as.character(tte_col_or(adsl, "ITTFL", out$SAFFL))
-  out$SEX <- as.character(tte_col_or(adsl, "SEX", NA_character_))
-  out$RACE <- as.character(tte_col_or(adsl, "RACE", NA_character_))
-  out$COUNTRY <- as.character(tte_col_or(adsl, "COUNTRY", NA_character_))
-  if ("TRTSDT" %in% names(adsl)) {
-    out$TRTSDT <- tte_to_date(adsl$TRTSDT)
+  for (col in c("SEX", "RACE", "COUNTRY")) {
+    out[[col]] <- as.character(tte_col_or(adsl, col, NA_character_))
   }
-  if ("TRTEDT" %in% names(adsl)) {
-    out$TRTEDT <- tte_to_date(adsl$TRTEDT)
-  }
-  if ("LSTALVDT" %in% names(adsl)) {
-    out$LSTALVDT <- tte_to_date(adsl$LSTALVDT)
-  }
-  if ("DTHDT" %in% names(adsl)) {
-    out$DTHDT <- tte_to_date(adsl$DTHDT)
+  for (col in intersect(c("TRTSDT", "TRTEDT", "LSTALVDT", "DTHDT"), names(adsl))) {
+    out[[col]] <- tte_to_date(adsl[[col]])
   }
   if ("DTHFL" %in% names(adsl)) {
     out$DTHFL <- as.character(adsl$DTHFL)
@@ -78,13 +61,13 @@ standardize_adtte <- function(adtte, adsl = NULL, default_avalu = NULL) {
   out$PARAMCD <- as.character(tte_col_or(adtte, "PARAMCD", "TTE"))
   out$PARAM <- as.character(tte_col_or(adtte, "PARAM", out$PARAMCD))
   out$CNSR <- as.integer(tte_col_or(adtte, "CNSR", 1L))
-  if ("AVALU" %in% names(adtte) && any(is_present_chr(adtte$AVALU))) {
-    avalu <- adtte$AVALU
+  avalu <- if ("AVALU" %in% names(adtte) && any(is_present_chr(adtte$AVALU))) {
+    adtte$AVALU
   } else if (!is.null(default_avalu)) {
-    avalu <- default_avalu
+    default_avalu
   } else {
     max_aval <- suppressWarnings(max(as.numeric(adtte[[aval_var]]), na.rm = TRUE))
-    avalu <- if (is.finite(max_aval) && max_aval > 60) "DAYS" else "MONTHS"
+    if (is.finite(max_aval) && max_aval > 60) "DAYS" else "MONTHS"
   }
   out$AVAL <- convert_aval_to_months(adtte[[aval_var]], avalu)
   out$AVALU <- "MONTHS"
@@ -100,17 +83,14 @@ standardize_adtte <- function(adtte, adsl = NULL, default_avalu = NULL) {
   if ("TRT01A" %in% names(adtte)) {
     out$TRT01A <- as.character(adtte$TRT01A)
   }
-
   if (!is.null(adsl) && "TRT01A" %in% names(adsl)) {
-    arm_map <- unique(adsl[, c("USUBJID", "TRT01A"), drop = FALSE])
-    names(arm_map)[2L] <- "TRT01A_ADSL"
-    out <- merge(out, arm_map, by = "USUBJID", all.x = TRUE, sort = FALSE)
+    adsl_arm <- as.character(adsl$TRT01A)[match(out$USUBJID, as.character(adsl$USUBJID))]
     if ("TRT01A" %in% names(out)) {
-      out$TRT01A <- ifelse(is_present_chr(out$TRT01A), out$TRT01A, out$TRT01A_ADSL)
+      missing_arm <- !is_present_chr(out$TRT01A)
+      out$TRT01A[missing_arm] <- adsl_arm[missing_arm]
     } else {
-      out$TRT01A <- out$TRT01A_ADSL
+      out$TRT01A <- adsl_arm
     }
-    out$TRT01A_ADSL <- NULL
   }
 
   out
@@ -137,15 +117,9 @@ derive_mock_adtte <- function(adsl,
   checkmate::assert_string(param)
 
   trtsdt <- tte_to_date(adsl$TRTSDT)
-  dthfl <- if ("DTHFL" %in% names(adsl)) eq_chr(adsl$DTHFL, "Y") else rep(FALSE, nrow(adsl))
-  dthdt <- if ("DTHDT" %in% names(adsl)) tte_to_date(adsl$DTHDT) else as.Date(rep(NA, nrow(adsl)))
-  lstalvdt <- if ("LSTALVDT" %in% names(adsl)) {
-    tte_to_date(adsl$LSTALVDT)
-  } else if ("TRTEDT" %in% names(adsl)) {
-    tte_to_date(adsl$TRTEDT)
-  } else {
-    trtsdt + 180L
-  }
+  dthfl <- eq_chr(tte_col_or(adsl, "DTHFL", ""), "Y")
+  dthdt <- tte_to_date(tte_col_or(adsl, "DTHDT", as.Date(NA)))
+  lstalvdt <- tte_to_date(tte_col_or(adsl, "LSTALVDT", tte_col_or(adsl, "TRTEDT", trtsdt + 180L)))
 
   is_event <- dthfl & !is.na(dthdt)
   adt <- as.Date(ifelse(is_event, dthdt, lstalvdt), origin = "1970-01-01")
